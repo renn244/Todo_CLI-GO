@@ -4,161 +4,184 @@ import (
 	"Todo_CLI/todo"
 	"fmt"
 	"os"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
-func main() {
-	header()
+type model struct {
+	todo   *todo.TodoList
+	input  textinput.Model
+	output string
+}
 
-	todolist := todo.NewTodoList()
+func (m model) Init() tea.Cmd {
+	return textinput.Blink
+}
 
-	for {
-		if true {
-			command := commandInput()
+func (m model) View() string {
+	return fmt.Sprintf(
+		"%s\n\n%s\n",
+		m.output,
+		m.input.View(),
+	)
+}
 
-			switch command {
-			case "help":
-				helpCommand()
-				break
-			case "version":
-				versionCommand()
-				break
-			case "add":
-				addTask(todolist)
-				break
-			case "list":
-				listTasks(todolist)
-				break
-			case "done":
-				doneTask(todolist)
-				break
-			case "delete":
-				deleteTask(todolist)
-				break
-			case "exit":
-				os.Exit(0)
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+
+	// Let textinput handle typing, backspace, arrows, etc.
+	m.input, cmd = m.input.Update(msg)
+
+	switch msg := msg.(type) {
+
+	case tea.KeyMsg:
+
+		switch msg.String() {
+
+		case "ctrl+c":
+			return m, tea.Quit
+
+		case "enter":
+			command := strings.TrimSpace(m.input.Value())
+
+			parts := strings.Fields(command)
+
+			if len(parts) == 0 {
+				return m, nil
 			}
+
+			if len(parts) > 1 {
+				switch parts[0] {
+				case "add":
+					title := strings.Join(parts[1:], " ")
+
+					addTask(&m, title)
+				case "done":
+					title := strings.Join(parts[1:], " ")
+
+					markDoneTask(&m, title)
+				case "delete":
+					title := strings.Join(parts[1:], " ")
+
+					deleteTask(&m, title)
+				}
+			} else {
+				switch command {
+				case "help":
+					m.output = helpText()
+				case "version":
+					m.output = versionText()
+				case "list":
+					m.output = renderTasks(m.todo)
+				case "exit":
+					return m, tea.Quit
+				default:
+					m.output = "Unknown command: " + command
+				}
+			}
+
+			// Clear input after running command
+			m.input.SetValue("")
 		}
 	}
+
+	return m, cmd
 }
 
-func addTask(t *todo.TodoList) {
-	var name string
+func main() {
+	ti := textinput.New()
+	ti.Focus()
 
-	fmt.Print("Enter Task Name: ")
-	_, err := fmt.Scanln(&name)
-
-	if err != nil {
-		fmt.Println("Invalid Input")
-		return
+	m := model{
+		todo:   todo.NewTodoList(),
+		input:  ti,
+		output: headerText(),
 	}
 
-	task, err := t.Add(name)
+	p := tea.NewProgram(m)
 
-	if err != nil {
+	if _, err := p.Run(); err != nil {
 		fmt.Println(err)
-		return
+		os.Exit(1)
 	}
-
-	fmt.Printf("Task %v Added \n", task.Title)
 }
 
-func listTasks(t *todo.TodoList) {
+func renderTasks(t *todo.TodoList) string {
+	var b strings.Builder
+
 	tasks := t.Display()
 
-	fmt.Println("╭─ TODO LIST ──────────────────────────────────────────────────╮")
-	fmt.Printf("│ %-30s │ %-5s │ %-19s │\n", "TITLE", "DONE", "CREATED")
-	fmt.Println("├──────────────────────────────────────────────────────────────┤")
+	b.WriteString("╭─ TODO LIST ──────────────────────────────────────────────────╮\n")
+	b.WriteString(fmt.Sprintf("│ %-30s │ %-5s │ %-19s │\n", "TITLE", "DONE", "CREATED"))
+	b.WriteString("├──────────────────────────────────────────────────────────────┤\n")
 
 	for _, task := range tasks {
-		fmt.Printf(
-			"│ %-30s │ %-5t │ %-19s │\n",
-			task.Title,
-			task.Done,
-			task.CreatedAt.Format("2006-01-02 15:04:05"),
+		b.WriteString(
+			fmt.Sprintf(
+				"│ %-30s │ %-5t │ %-19s │\n",
+				task.Title,
+				task.Done,
+				task.CreatedAt.Format("2006-01-02 15:04:05"),
+			),
 		)
 	}
 
-	fmt.Println("╰──────────────────────────────────────────────────────────────╯")
+	b.WriteString("╰──────────────────────────────────────────────────────────────╯")
+
+	return b.String()
 }
 
-func doneTask(t *todo.TodoList) {
-	var name string
+func headerText() string {
+	return `╭──────────────────────────────────────────────────────────╮
+│                                                          │
+│   ████████╗ ██████╗ ██████╗  ██████╗                     │
+│   ╚══██╔══╝██╔═══██╗██╔══██╗██╔═══██╗                    │
+│      ██║   ██║   ██║██║  ██║██║   ██║                    │
+│      ██║   ██║   ██║██║  ██║██║   ██║                    │
+│      ██║   ╚██████╔╝██████╔╝╚██████╔╝                    │
+│      ╚═╝    ╚═════╝ ╚═════╝  ╚═════╝                     │
+│                                                          │
+│        Personal Task Manager                             │
+│                                                          │
+╰──────────────────────────────────────────────────────────╯`
+}
 
-	fmt.Print("Enter Task Name: ")
-	_, err := fmt.Scanln(&name)
+func versionText() string {
+	return `╭─ TODO Version ────────────────────────────────────────────╮
+│ Version 1                              Date: June 2026    │
+╰───────────────────────────────────────────────────────────╯`
+}
+
+func helpText() string {
+	return `╭─ COMMAND CENTER ──────────────────────────────────────────╮
+│ add <task>      Create a task                             │
+│ list            Show tasks                                │
+│ done <task>     Complete task                             │
+│ delete <task>   Delete task                               │
+│ help            Show help                                 │
+│ exit            Exit CLI                                  │
+│ version         Show version                              │
+╰───────────────────────────────────────────────────────────╯`
+}
+
+func addTask(m *model, title string) {
+	task, err := m.todo.Add(title)
 
 	if err != nil {
-		fmt.Println("Invalid Input")
-		return
+		m.output = err.Error()
+	} else {
+		m.output = "Task added: " + task.Title
 	}
-
-	t.MarkDone(name)
-	fmt.Printf("Task %v Marked Done \n", name)
 }
 
-func deleteTask(t *todo.TodoList) {
-	var name string
-
-	fmt.Print("Enter Task Name: ")
-	_, err := fmt.Scanln(&name)
-
-	if err != nil {
-		fmt.Println("Invalid Input")
-		return
-	}
-
-	t.Delete(name)
-	fmt.Printf("Task %v Deleted \n", name)
+func markDoneTask(m *model, title string) {
+	m.todo.MarkDone(title)
+	m.output = "Task Done: " + title
 }
 
-func header() {
-	fmt.Println("╭──────────────────────────────────────────────────────────╮")
-	fmt.Println("│                                                          │")
-	fmt.Println("│   ████████╗ ██████╗ ██████╗  ██████╗                     │")
-	fmt.Println("│   ╚══██╔══╝██╔═══██╗██╔══██╗██╔═══██╗                    │")
-	fmt.Println("│      ██║   ██║   ██║██║  ██║██║   ██║                    │")
-	fmt.Println("│      ██║   ██║   ██║██║  ██║██║   ██║                    │")
-	fmt.Println("│      ██║   ╚██████╔╝██████╔╝╚██████╔╝                    │")
-	fmt.Println("│      ╚═╝    ╚═════╝ ╚═════╝  ╚═════╝                     │")
-	fmt.Println("│                                                          │")
-	fmt.Println("│        Personal Task Manager                             │")
-	fmt.Println("│                                                          │")
-	fmt.Println("╰──────────────────────────────────────────────────────────╯")
-}
-
-func versionCommand() {
-	fmt.Println("╭─ TODO Version ────────────────────────────────────────────╮")
-	fmt.Println("│ Version 1                              Date: June 2026    │")
-	fmt.Println("╰───────────────────────────────────────────────────────────╯")
-}
-
-func helpCommand() {
-	fmt.Println("╭─ COMMAND CENTER ──────────────────────────────────────────╮")
-	fmt.Println("│ add <task>      Create a task                             │")
-	fmt.Println("│ list            Show tasks                                │")
-	fmt.Println("│ done <id>       Complete task                             │")
-	fmt.Println("│ delete <id>     Delete task                               │")
-	fmt.Println("│ help            Show help                                 │")
-	fmt.Println("│ exit            Exit CLi                                  │")
-	fmt.Println("│ version         Show version                              │")
-	fmt.Println("╰───────────────────────────────────────────────────────────╯")
-}
-
-func commandInput() string {
-	fmt.Print("❯ ")
-
-	var input string
-
-	_, err := fmt.Scan(&input)
-
-	if err != nil {
-		fmt.Println("invalid command!")
-		commandInput() // might not be good because it can crash if made many times...
-	}
-
-	if len(input) == 0 {
-		commandInput()
-	}
-
-	return input
+func deleteTask(m *model, title string) {
+	m.todo.Delete(title)
+	m.output = "Task Deleted" + title
 }
